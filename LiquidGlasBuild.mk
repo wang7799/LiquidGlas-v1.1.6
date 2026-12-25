@@ -1,9 +1,10 @@
 DEBUG ?= 0
 FINALPACKAGE ?= 1
 
-# arm64 only: matches the proven rootless deb from v1.0.1 (runs on all
-# iOS 15+ devices). Add arm64e here if roothide builds are enabled later.
-ARCHS = arm64
+# Universal arm64 + arm64e (Theos/skill default): the arm64e slice runs with
+# PAC on A12+ devices, the arm64 slice keeps A9-A11 (iPhone 6s-8/SE1)
+# compatible. One fat dylib covers both.
+ARCHS = arm64 arm64e
 
 # Rootless and Roothide require iOS 15 or newer.
 # SDK pinned to 16.5 to match the CI workflow; deployment min stays 15.0.
