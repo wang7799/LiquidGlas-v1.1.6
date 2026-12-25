@@ -19,15 +19,13 @@ jobs:
   build:
     name: Build (${{ matrix.build_variant }})
     runs-on: macos-15
-    outputs:
-      package_version: ${{ steps.bump.outputs.package_version }}
     strategy:
       fail-fast: false
       matrix:
         include:
           # - build_variant: rootful
           - build_variant: rootless
-          # - build_variant: roothide
+          - build_variant: roothide
 
     steps:
       # No Xcode pin: macos-15 image Xcode (16.x) + the pinned iPhoneOS16.5
@@ -42,12 +40,10 @@ jobs:
           echo "THEOS_IGNORE_PARALLEL_BUILDING_NOTICE=yes" >> "$HOME/.theosrc"
 
       - name: Bump Package Version
-        id: bump
         run: |
           VERSION="1.1.6-${{ github.run_number }}"
           echo "Using version: $VERSION"
           sed -i '' "s/^Version: .*/Version: ${VERSION}/" control
-          echo "package_version=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Theos (RootHide)
         uses: actions/checkout@v4
@@ -89,11 +85,26 @@ jobs:
           path: ./packages/*.deb
           if-no-files-found: error
 
+  # Single release job: collects every variant's deb(s) and publishes one
+  # release. (Per-job release creation would race on the same tag.)
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+
+      - name: List collected debs
+        run: find packages -name "*.deb" -type f
+
       - name: Create Release
-        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ github.token }}
-          tag_name: v${{ steps.bump.outputs.package_version }}
-          name: Liquid Glass v${{ steps.bump.outputs.package_version }}
-          files: ./packages/*.deb
+          tag_name: v1.1.6-${{ github.run_number }}
+          name: Liquid Glass v1.1.6-${{ github.run_number }}
+          files: packages/*/*.deb
