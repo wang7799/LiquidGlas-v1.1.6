@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "class_prefix": "LiquidGlas",
+  "symbol_prefix": "liquidglas_main",
+  "package": "com.wang7799.liquidglas",
+  "bundle": "com.apple.springboard",
+  "preferences": false,
+  "slider": false,
+  "github_actions": true,
+  "_id": "liquidglas-control-center-tweak",
+  "name": "LiquidGlas",
+  "shortName": "LiquidGlas",
+  "author": "LQTG",
+  "version": "1.1.6",
+  "builds": "latest",
+  "type": "tweak",
+  "description": "为 iOS 控制中心提供可自定义的液态玻璃效果、音量和亮度百分比。",
+  "tags": ["controlcenter", "glass", "liquid", "aesthetic", "visual"],
+  "category": "visual-effects",
+  "rootless": true,
+  "requiresJailbreak": true,
+  "dependencies": [],
+  "screenshots": [
+    "/Library/Application Support/LiquidGlas/icon.png"
+  ],
+  "platforms": ["ios"],
+  "minVersion": "15.0",
+  "maxVersion": "latest",
+  "license": "GPL-3.0",
+  "homepage": "https://github.com/wang7799/LiquidGlas-v1.1.6",
+  "settings": [
+    {
+      "key": "enableLiquidGlass",
+      "type": "boolean",
+      "title": "启用液态玻璃效果",
+      "description": "开启或关闭控制中心的液态玻璃效果"
+    },
+    {
+      "key": "glassOpacity",
+      "type": "float",
+      "title": "玻璃透明度",
+      "description": "调整玻璃图层的透明度",
+      "min": 0,
+      "max": 100,
+      "default": 85
+    },
+    {
+      "key": "glassBlur",
+      "type": "float",
+      "title": "玻璃模糊度",
+      "description": "调整背景模糊强度",
+      "min": 0,
+      "max": 50,
+      "default": 15.0
+    },
+    {
+      "key": "glossLevel",
+      "type": "float",
+      "title": "高光强度",
+      "description": "调整玻璃表面的高光反射强度",
+      "min": 0,
+      "max": 100,
+      "default": 50
+    },
+    {
+      "key": "cornerRadius",
+      "type": "float",
+      "title": "圆角大小",
+      "description": "调整控制中心面板的圆角",
+      "min": 0,
+      "max": 100,
+      "default": 25.0
+    },
+    {
+      "key": "colorTint",
+      "type": "string",
+      "title": "玻璃色调",
+      "description": "设置玻璃效果的自定义十六进制颜色",
+      "default": "#2563eb"
+    },
+    {
+      "key": "showPercentage",
+      "type": "boolean",
+      "title": "显示音量和亮度百分比",
+      "description": "总开关：同时显示或隐藏控制中心音量与亮度百分比",
+      "default": true
+    },
+    {
+      "key": "showVolumePercentage",
+      "type": "boolean",
+      "title": "音量百分比",
+      "description": "在控制中心音量滑条上实时显示百分比",
+      "default": true
+    },
+    {
+      "key": "showBrightnessPercentage",
+      "type": "boolean",
+      "title": "亮度百分比",
+      "description": "在控制中心亮度滑条上实时显示百分比",
+      "default": true
+    },
+    {
+      "key": "showFallbackHUD",
+      "type": "boolean",
+      "title": "保底浮层",
+      "description": "无法识别滑条时显示音量和亮度百分比浮层",
+      "default": true
+    },
+    {
+      "key": "showLoadBanner",
+      "type": "boolean",
+      "title": "加载提示",
+      "description": "注入成功后显示一次确认横幅",
+      "default": true
+    },
+    {
+      "key": "percentageFontSize",
+      "type": "float",
+      "title": "百分比字号",
+      "description": "调整百分比文字大小",
+      "min": 9,
+      "max": 24,
+      "default": 12
+    },
+    {
+      "key": "colorizeSliderIcons",
+      "type": "boolean",
+      "title": "彩色滑条图标",
+      "description": "为音量和亮度图标着色",
+      "default": true
+    },
+    {
+      "key": "sliderIconColor",
+      "type": "string",
+      "title": "滑条图标颜色",
+      "description": "可选的 #RRGGBB 两种图标颜色；留空使用系统颜色",
+      "default": ""
+    }
+  ],
+  "compatibility": {
+    "minimumIOS": "15.0",
+    "maximumIOS": "latest",
+    "supportedDevices": ["all"]
+  },
+  "installationType": "rootless",
+  "installTargetProcesses": ["com.apple.springboard", "com.apple.controlcenter"],
+  "packageIdentifier": "com.wang7799.liquidglas"
+}

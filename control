@@ -1,0 +1,9 @@
+Package: com.wang7799.liquidglas
+Name: Liquid Glass
+Version: 1.1.6
+Architecture: iphoneos-arm64
+Description: Liquid glass effect for iOS Control Center with volume/brightness percentage display.
+Maintainer: wang7799
+Author: wang7799
+Section: Tweaks
+Depends: firmware >= 15.0
