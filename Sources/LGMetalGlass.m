@@ -773,8 +773,8 @@ static const CGFloat kDefaultCornerRadius = 16.0;
         metalLayer.frame = self.bounds;
         metalLayer.device = _renderer.device;
         metalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        metalLayer.framebufferScale = self.window.screen.scale ?: [UIScreen mainScreen].scale ?: 2.0;
-        CGFloat s = metalLayer.framebufferScale;
+        // CAMetalLayer has no scale property; drawableSize is in pixels.
+        CGFloat s = [UIScreen mainScreen].scale ?: 2.0;
         metalLayer.drawableSize = CGSizeMake(self.bounds.size.width * s, self.bounds.size.height * s);
         [self.layer addSublayer:metalLayer];
         self.metalLayer = metalLayer;
@@ -786,7 +786,7 @@ static const CGFloat kDefaultCornerRadius = 16.0;
     [super layoutSubviews];
     if (self.metalLayer) {
         self.metalLayer.frame = self.bounds;
-        CGFloat s = self.metalLayer.framebufferScale ?: 2.0;
+        CGFloat s = self.contentScaleFactor ?: [UIScreen mainScreen].scale ?: 2.0;
         self.metalLayer.drawableSize = CGSizeMake(self.bounds.size.width * s, self.bounds.size.height * s);
     }
 }
@@ -794,7 +794,8 @@ static const CGFloat kDefaultCornerRadius = 16.0;
 - (void)refresh {
     UIView *src = self.sourceView ?: self.window ?: self;
     if (!src) return;
-    [self.renderer captureViewAsync:src scale:self.metalLayer.framebufferScale
+    CGFloat s = self.contentScaleFactor ?: [UIScreen mainScreen].scale ?: 2.0;
+    [self.renderer captureViewAsync:src scale:s
                          completion:^(id<MTLTexture> texture) {
         if (texture && self.metalLayer) {
             LGGlassParams p = self.params;

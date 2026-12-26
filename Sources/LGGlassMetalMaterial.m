@@ -43,9 +43,11 @@ static NSString *const kPrefEnable      = @"enableLiquidGlass";
         self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         CAMetalLayer *l = (CAMetalLayer *)self.layer;
         l.frame = self.bounds;
-        l.framebufferScale = [UIScreen mainScreen].scale ?: 2.0;
-        l.drawableSize = CGSizeMake(frame.size.width * l.framebufferScale,
-                                    frame.size.height * l.framebufferScale);
+        // CAMetalLayer has no scale property: drawableSize is in pixels, so
+        // multiply the point size by the view's content scale factor.
+        CGFloat s = [UIScreen mainScreen].scale ?: 2.0;
+        l.drawableSize = CGSizeMake(frame.size.width * s,
+                                    frame.size.height * s);
     }
     return self;
 }
@@ -54,13 +56,21 @@ static NSString *const kPrefEnable      = @"enableLiquidGlass";
     [super setFrame:frame];
     CAMetalLayer *l = (CAMetalLayer *)self.layer;
     l.frame = frame;
-    CGFloat s = l.framebufferScale ?: 2.0;
+    CGFloat s = self.contentScaleFactor ?: [UIScreen mainScreen].scale ?: 2.0;
     l.drawableSize = CGSizeMake(frame.size.width * s, frame.size.height * s);
 }
 
 // Once the overlay is in a window, render the refraction.
 - (void)didMoveToWindow {
     [super didMoveToWindow];
+    if (self.window) {
+        // contentScaleFactor is only trustworthy once the view has a screen;
+        // resync drawableSize here so the very first render is pixel-exact.
+        CAMetalLayer *l = (CAMetalLayer *)self.layer;
+        CGFloat s = self.contentScaleFactor ?: [UIScreen mainScreen].scale ?: 2.0;
+        l.drawableSize = CGSizeMake(self.bounds.size.width * s,
+                                    self.bounds.size.height * s);
+    }
     if (self.window && self.targetView && self.material) {
         [self.material renderOverlay:self forTarget:self.targetView];
     }
@@ -176,7 +186,7 @@ static NSString *const kPrefEnable      = @"enableLiquidGlass";
     // Backdrop source: explicit sourceView, else the window, else the target.
     UIView *source = self.sourceView ?: target.window ?: target;
 
-    CGFloat scale = ((CAMetalLayer *)overlay.layer).framebufferScale ?: 2.0;
+    CGFloat scale = overlay.contentScaleFactor ?: [UIScreen mainScreen].scale ?: 2.0;
 
     // Capture the backdrop WITHOUT the panel (or the glass itself) in it.
     // Hiding is a synchronous, offscreen-only change: drawViewHierarchyInRect
