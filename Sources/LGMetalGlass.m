@@ -506,7 +506,7 @@ static const CGFloat kDefaultCornerRadius = 16.0;
     format.opaque = NO;
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
     UIImage *snapshot = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        [view drawViewHierarchyInRect:view.bounds afterUpdates:NO];
+        [view drawViewHierarchyInRect:view.bounds afterScreenUpdates:NO];
     }];
     CGImageRef cgImage = snapshot.CGImage;
     if (!cgImage) return nil;
@@ -709,7 +709,14 @@ static const CGFloat kDefaultCornerRadius = 16.0;
     // Match LGGlassMaterial's reading exactly: suite domain + 0...100 scaling.
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.wang7799.liquidglas"];
     BOOL enabled = [defaults boolForKey:kPrefEnableLiquidGlass];
-    if (!enabled) { self.params.opacity = 0.0; return; }
+    // Struct properties can't be mutated through member dot-syntax (the getter
+    // yields an rvalue), so edit a local copy and write it back at the end.
+    LGGlassParams p = self.params;
+    if (!enabled) {
+        p.opacity = 0.0;
+        self.params = p;
+        return;
+    }
 
     CGFloat opacity = [defaults doubleForKey:kPrefGlassOpacity] / 100.0;   // 0...100 -> 0...1
     CGFloat blur    = [defaults doubleForKey:kPrefGlassBlur];              // 0...50 advisory
@@ -717,15 +724,15 @@ static const CGFloat kDefaultCornerRadius = 16.0;
     CGFloat corner  = [defaults doubleForKey:kPrefCornerRadius];           // points
     NSString *tintHex = [defaults stringForKey:kPrefColorTint];            // "#RRGGBB"
 
-    self.params.opacity      = (opacity > 0) ? MIN(opacity, 1.0) : kDefaultOpacity;
-    self.params.blurRadius   = (blur > 0) ? blur : kDefaultBlur;
-    self.params.highlight    = (gloss > 0) ? MIN(gloss, 1.0) : kDefaultGloss;
-    self.params.radius       = (corner > 0) ? corner : kDefaultCornerRadius;
-    self.params.displacement = 0.15;   // refraction strength (fixed)
-    self.params.edgeHeight   = 12.0;   // edge bevel height (fixed)
-    self.params.darkRing     = 0.3;    // subtle edge darkening
-    self.params.ior          = 1.5;
-    self.params.dispersion   = 0.004;  // subtle CA; 0.02 was ~23px RGB split on full-res textures
+    p.opacity      = (opacity > 0) ? MIN(opacity, 1.0) : kDefaultOpacity;
+    p.blurRadius   = (blur > 0) ? blur : kDefaultBlur;
+    p.highlight    = (gloss > 0) ? MIN(gloss, 1.0) : kDefaultGloss;
+    p.radius       = (corner > 0) ? corner : kDefaultCornerRadius;
+    p.displacement = 0.15;   // refraction strength (fixed)
+    p.edgeHeight   = 12.0;   // edge bevel height (fixed)
+    p.darkRing     = 0.3;    // subtle edge darkening
+    p.ior          = 1.5;
+    p.dispersion   = 0.004;  // subtle CA; 0.02 was ~23px RGB split on full-res textures
 
     // Parse tint (#RRGGBB or #RRGGBBAA), same as LGGlassMaterial.colorFromHexString
     UIColor *tint = nil;
@@ -741,10 +748,11 @@ static const CGFloat kDefaultCornerRadius = 16.0;
             tint = [UIColor colorWithRed:r green:g blue:b alpha:a];
         }
     }
-    self.params.tint = tint ?: [UIColor whiteColor];
+    p.tint = tint ?: [UIColor whiteColor];
 
+    self.params = p;
     NSLog(@"[LGMetalGlass] Params updated: opacity=%.2f blur=%.1f gloss=%.2f radius=%.1f",
-          self.params.opacity, self.params.blurRadius, self.params.highlight, self.params.radius);
+          p.opacity, p.blurRadius, p.highlight, p.radius);
 }
 
 - (void)applyAndUpdate {
