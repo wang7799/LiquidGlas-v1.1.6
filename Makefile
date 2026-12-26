@@ -9,7 +9,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = LiquidGlas
 LiquidGlas_FILES = $(wildcard Hooks/*.xm Sources/*.m)
 LiquidGlas_CFLAGS = -fobjc-arc -I./Sources
-LiquidGlas_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore AVFoundation
+LiquidGlas_FRAMEWORKS = UIKit Foundation CoreFoundation QuartzCore AVFoundation Metal MetalKit CoreVideo
 LiquidGlas_LIBRARIES = substrate
 
 include $(THEOS_MAKE_PATH)/tweak.mk

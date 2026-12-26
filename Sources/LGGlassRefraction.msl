@@ -1,0 +1,328 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// ============================================================
+// LiquidGlass27 Refraction Shader - Reconstructed MSL
+// Based on reverse-engineered Glass-v2.metallib (bgVertex/bgFragment)
+// Target: iOS 15.0+, Apple GPU (air64_v24)
+// ============================================================
+
+// Uniform buffer layout (matches original BGRenderServer dispatch)
+struct LGVertexIn {
+    float4 position [[attribute(0)]];
+    float2 texCoord [[attribute(1)]];
+};
+
+struct LGVertexOut {
+    float4 position [[position]];
+    float2 texCoord;
+    float2 localPos;  // normalized [0,1] within glass shape
+};
+
+// Fragment uniforms - packed to match original struct
+struct LGUniforms {
+    // Geometry
+    float2 sourceSize;      // texture dimensions
+    float2 targetSize;      // render target dimensions
+    float2 shapeSize;       // glass shape dimensions in points
+    float  radius;          // corner radius
+    float  edgeHeight;      // edge bevel height for refraction
+    float  displacement;    // refraction strength multiplier
+    float  blurRadius;      // gaussian blur sigma
+    float  highlight;       // specular highlight intensity [0,1]
+    float  darkRing;        // edge darkening intensity [0,1]
+    float  opacity;         // overall glass opacity [0,1]
+    float  reserved;        // padding for alignment
+    
+    // Color
+    float4 tint;            // RGBA tint color
+    float4 optics;          // x=IOR, y=dispersion, z=aberration, w=unused
+    
+    // Transform matrices (column-major 4x4)
+    float4x4 facetoSource;  // local -> source texture coords
+    float4x4 toLocal;       // source -> local coords
+    float4x4 capture;       // capture transform
+};
+
+// ============================================================
+// Vertex Shader — fullscreen quad generated from vertex_id.
+// No vertex buffer / attributes needed; draw with TriangleStrip, 4 verts.
+// Clip-space quad: (-1,-1) (1,-1) (-1,1) (1,1); UV y-flipped for textures.
+// ============================================================
+vertex LGVertexOut lgVertex(uint vid [[vertex_id]])
+{
+    constant float2 clip[4] = {
+        float2(-1.0, -1.0),
+        float2( 1.0, -1.0),
+        float2(-1.0,  1.0),
+        float2( 1.0,  1.0)
+    };
+    constant float2 uv[4] = {
+        float2(0.0, 1.0),
+        float2(1.0, 1.0),
+        float2(0.0, 0.0),
+        float2(1.0, 0.0)
+    };
+    LGVertexOut out;
+    out.position = float4(clip[vid], 0.0, 1.0);
+    out.texCoord = uv[vid];
+    out.localPos = uv[vid];
+    return out;
+}
+
+// ============================================================
+// Signed Distance Field: Rounded Rectangle
+// ============================================================
+float sdRoundedBox(float2 p, float2 b, float r)
+{
+    float2 q = abs(p) - b + float2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+}
+
+// ============================================================
+// Gradient of SDF (for normal computation)
+// Uses central differences with fwidth-aware epsilon
+// ============================================================
+float2 sdfGradientRoundedBox(float2 p, float2 b, float r, float2 eps)
+{
+    float dx = sdRoundedBox(p + float2(eps.x, 0.0), b, r) 
+             - sdRoundedBox(p - float2(eps.x, 0.0), b, r);
+    float dy = sdRoundedBox(p + float2(0.0, eps.y), b, r) 
+             - sdRoundedBox(p - float2(0.0, eps.y), b, r);
+    return normalize(float2(dx, dy) + float2(1e-6));
+}
+
+// ============================================================
+// Gaussian Blur (single-pass, kernel radius clamped for perf)
+// ============================================================
+float3 gaussianBlur(texture2d<float, access::sample> tex,
+                    float2 uv, float2 texelSize, float sigma)
+{
+    // Kernel radius grows with sigma but is clamped to bound the tap count
+    // (<= 11x11). Gaussian weights use sigma directly. texelSize = 1/sourceSize.
+    int r = int(clamp(ceil(sigma * 0.5), 1.0, 5.0));
+    float s2 = max(sigma * sigma, 1e-4);
+
+    float3 color = float3(0.0);
+    float wSum = 0.0;
+    for (int y = -r; y <= r; ++y) {
+        for (int x = -r; x <= r; ++x) {
+            float w = exp(-float(x * x + y * y) / (2.0 * s2));
+            color += tex.sample(uv + float2(float(x), float(y)) * texelSize).rgb * w;
+            wSum += w;
+        }
+    }
+    return (wSum > 0.0) ? color / wSum : color;
+}
+
+// ============================================================
+// Chromatic Aberration Sample
+// ============================================================
+float3 sampleWithAberration(texture2d<float, access::sample> tex,
+                            float2 uv, float dispersion)
+{
+    if (dispersion < 0.001) {
+        return tex.sample(uv).rgb;
+    }
+    
+    float2 dir = normalize(uv - float2(0.5) + float2(1e-6));
+    float r = tex.sample(uv + dir * dispersion).r;
+    float g = tex.sample(uv).g;
+    float b = tex.sample(uv - dir * dispersion).b;
+    return float3(r, g, b);
+}
+
+// ============================================================
+// Edge Highlight & Dark Ring
+// ============================================================
+float3 applyEdgeEffects(float3 color, float sdf, float2 gradient, 
+                        float highlight, float darkRing, float edgeHeight)
+{
+    // Normalize SDF to [0,1] range near edge
+    float edgeFactor = smoothstep(-edgeHeight, edgeHeight, sdf);
+    float edgeMask = 1.0 - abs(sdf) / edgeHeight;
+    edgeMask = clamp(edgeMask, 0.0, 1.0);
+    
+    // Specular highlight on edge (fresnel-like)
+    float highlightMask = pow(edgeMask, 3.0) * highlight;
+    color += float3(1.0) * highlightMask;
+    
+    // Dark ring just inside the edge
+    float darkMask = smoothstep(0.0, edgeHeight * 0.5, -sdf) * 
+                     smoothstep(edgeHeight, edgeHeight * 0.3, -sdf) * darkRing;
+    color *= (1.0 - darkMask * 0.3);
+    
+    return color;
+}
+
+// ============================================================
+// Fragment Shader - Main Refraction Pipeline
+// ============================================================
+fragment float4 lgFragment(LGVertexOut in [[stage_in]],
+                           texture2d<float, access::sample> sourceTexture [[texture(0)]],
+                           constant LGUniforms& uniforms [[buffer(0)]])
+{
+    constexpr sampler texSampler(mag_filter::linear, 
+                                 min_filter::linear,
+                                 address::clamp_to_edge);
+    
+    float2 uv = in.texCoord;
+    float2 localPos = in.localPos;
+    float2 shapeSize = uniforms.shapeSize;
+    float2 halfSize = shapeSize * 0.5;
+    
+    // Centered coordinates for SDF
+    float2 centeredPos = (localPos - float2(0.5)) * shapeSize;
+    
+    // Compute SDF and gradient
+    float2 eps = fwidth(centeredPos) * 0.5 + float2(0.5);
+    float sdf = sdRoundedBox(centeredPos, halfSize, uniforms.radius);
+    float2 gradient = sdfGradientRoundedBox(centeredPos, halfSize, uniforms.radius, eps);
+    
+    // Inside/outside mask with anti-aliasing
+    float insideMask = 1.0 - smoothstep(-0.5, 0.5, sdf);
+    
+    // ============================================================
+    // Refraction: displace sampling position along gradient.
+    // Displacement is expressed in POINTS (displacement * edgeHeight) and
+    // converted to a UV fraction by the glass size, so refraction stays
+    // subtle and independent of resolution / glass dimensions.
+    // (Old build added points directly to uv[0,1] -> 100%+ displacement,
+    //  everything clamped to the edge. Fixed here.)
+    // ============================================================
+    float2 refractedUV = uv
+        + (gradient * (uniforms.displacement * uniforms.edgeHeight) / shapeSize)
+        * (1.0 - insideMask * 0.7);
+    
+    // Clamp to valid range
+    refractedUV = clamp(refractedUV, float2(0.001), float2(0.999));
+    
+    // Apply facetoSource transform if needed
+    float4 sourcePos = uniforms.facetoSource * float4(refractedUV, 0.0, 1.0);
+    if (abs(sourcePos.w) > 0.001) {
+        refractedUV = sourcePos.xy / sourcePos.w;
+    }
+    
+    // ============================================================
+    // Sample with chromatic aberration
+    // ============================================================
+    float3 refractedColor = sampleWithAberration(
+        sourceTexture, 
+        refractedUV, 
+        uniforms.optics.y  // dispersion
+    );
+    
+    // ============================================================
+    // Blur (if blurRadius > 0)
+    // ============================================================
+    float3 finalColor = refractedColor;
+    if (uniforms.blurRadius > 0.5) {
+        float2 texelSize = 1.0 / uniforms.sourceSize;
+        finalColor = gaussianBlur(sourceTexture, refractedUV, texelSize, uniforms.blurRadius);
+        // Blend refracted with blurred based on edge proximity
+        float blurBlend = smoothstep(0.0, 0.3, abs(sdf) / uniforms.edgeHeight);
+        finalColor = mix(refractedColor, finalColor, blurBlend);
+    }
+    
+    // ============================================================
+    // Edge effects: highlight + dark ring
+    // ============================================================
+    finalColor = applyEdgeEffects(
+        finalColor, 
+        sdf, 
+        gradient,
+        uniforms.highlight, 
+        uniforms.darkRing, 
+        uniforms.edgeHeight
+    );
+    
+    // ============================================================
+    // Apply tint and opacity
+    // ============================================================
+    finalColor *= uniforms.tint.rgb;
+    float alpha = uniforms.opacity * insideMask;
+    
+    // Edge softening
+    float edgeAA = smoothstep(-1.0, 0.0, sdf);
+    alpha *= (1.0 - edgeAA * 0.3);
+    
+    return float4(finalColor, alpha);
+}
+
+// ============================================================
+// Group Glass Pipeline (multi-component with pyramid)
+// Simplified version for single-pass rendering
+// ============================================================
+struct LGGroupUniforms {
+    float4x4 projectionMatrix;
+    float4x4 modelViewMatrix;
+    float2 viewportSize;
+    float2 sourceSize;
+    float  blurRadius;
+    float  highlightIntensity;
+    float  darkRingIntensity;
+    float  overallOpacity;
+    float  pyramidLevels;
+    uint   componentCount;
+    float  reserved[3];
+};
+
+// Compute shader for pyramid downsampling (optional optimization)
+kernel void lgGroupPyramidDownsample(
+    texture2d<float, access::read>  inputTexture  [[texture(0)]],
+    texture2d<float, access::write> outputTexture [[texture(1)]],
+    constant LGGroupUniforms& uniforms [[buffer(0)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    if (any(gid >= uint2(outputTexture.get_width(), outputTexture.get_height()))) {
+        return;
+    }
+    
+    // 2x2 box filter downsampling
+    float4 sum = float4(0.0);
+    uint2 base = gid * 2;
+    
+    for (uint dy = 0; dy < 2; ++dy) {
+        for (uint dx = 0; dx < 2; ++dx) {
+            uint2 samplePos = base + uint2(dx, dy);
+            if (samplePos.x < inputTexture.get_width() && 
+                samplePos.y < inputTexture.get_height()) {
+                sum += inputTexture.read(samplePos);
+            }
+        }
+    }
+    
+    outputTexture.write(sum * 0.25, gid);
+}
+
+// Group fragment shader (applies glass effect to composited layer)
+fragment float4 lgGroupFragment(LGVertexOut in [[stage_in]],
+                                texture2d<float, access::sample> compositedTexture [[texture(0)]],
+                                texture2d<float, access::sample> pyramidTexture [[texture(1)]],
+                                constant LGGroupUniforms& uniforms [[buffer(0)]])
+{
+    constexpr sampler groupSampler(mag_filter::linear, min_filter::linear);
+    
+    float4 baseColor = compositedTexture.sample(groupSampler, in.texCoord);
+    
+    // Apply blur from pyramid level if needed
+    float3 blurred = pyramidTexture.sample(groupSampler, in.texCoord).rgb;
+    float blurMix = smoothstep(0.0, 1.0, uniforms.blurRadius / 10.0);
+    float3 color = mix(baseColor.rgb, blurred, blurMix);
+    
+    // Edge detection via luminance gradient
+    float2 texel = 1.0 / uniforms.viewportSize;
+    float lumCenter = dot(color, float3(0.299, 0.587, 0.114));
+    float lumRight = dot(compositedTexture.sample(groupSampler, in.texCoord + float2(texel.x, 0)).rgb, float3(0.299, 0.587, 0.114));
+    float lumUp = dot(compositedTexture.sample(groupSampler, in.texCoord + float2(0, texel.y)).rgb, float3(0.299, 0.587, 0.114));
+    float edge = length(float2(lumRight - lumCenter, lumUp - lumCenter)) * 4.0;
+    
+    // Apply highlight on edges
+    color += float3(1.0) * edge * uniforms.highlightIntensity * 0.5;
+    
+    // Dark ring in shadows
+    float shadow = 1.0 - smoothstep(0.0, 0.3, lumCenter);
+    color *= (1.0 - shadow * uniforms.darkRingIntensity * 0.2);
+    
+    return float4(color, baseColor.a * uniforms.overallOpacity);
+}
